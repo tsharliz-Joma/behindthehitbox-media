@@ -2,6 +2,7 @@
 
 python3 story_card.py fact "Mario was first called *Jumpman*." "Source: Nintendo" out.jpg
 python3 story_card.py question "Hardest boss you've *ever beaten*?" "" out.jpg
+python3 story_card.py pick "Which would you *rather play*?" "Open world|Linear story" out.jpg
 """
 import sys, math
 from PIL import Image
@@ -12,7 +13,38 @@ from engine import _lum
 TOP_SAFE, BOTTOM_SAFE = 270, 1560
 
 
+def pick_card(c, text, sub):
+    """This or that: a short question and two options people answer with A or B."""
+    background(c, 0.0)
+    handle(c)
+    pill(c, 'THIS OR THAT', W / 2, TOP_SAFE + 90, 40, CORAL, NAVY)
+    a_txt, b_txt = [x.strip() for x in sub.split('|')]
+    L = balanced(text, 74, 820)
+    pad = 48
+    bw, bh = L['width'] + pad * 2, L['height'] + pad * 2
+    top = 600 - bh / 2
+    rrect(c, W / 2 - bw / 2, top + 14, bw, bh, 48, fill('#0B0C1F', 0.45))
+    rrect(c, W / 2 - bw / 2, top, bw, bh, 48, fill(PANEL, 0.96))
+    draw_layout(c, L, W / 2, top + pad, WHITE, YELLOW, 1.0, 1.0)
+    for i, (letter, txt, badge) in enumerate([('A', a_txt, YELLOW), ('B', b_txt, MINT)]):
+        y = 790 + i * 250
+        rrect(c, 140, y + 12, 800, 170, 44, fill('#0B0C1F', 0.45))
+        rrect(c, 140, y, 800, 170, 44, fill(PANEL2, 0.97))
+        circle(c, 236, y + 85, 54, fill(badge))
+        text_at(c, letter, 236, y + 85 + 22, 62, NAVY, 1.0, 'Fredoka-700')
+        T = balanced(txt, 58, 560)
+        draw_layout(c, T, 330, y + 85 - T['height'] / 2, WHITE, YELLOW, 1.0, 1.0, align='left')
+    circle(c, W / 2, 1000, 46, fill(CORAL))
+    text_at(c, 'OR', W / 2, 1016, 40, NAVY, 1.0, 'Fredoka-700')
+    bit(c, W / 2, 1440, 150, look=(0.0, -0.7), mood='smile')
+    for i, (dx, dy) in enumerate([(-170, -150), (180, -170), (-130, -40), (160, -30)]):
+        star(c, W / 2 + dx, 1440 + dy - 30, 20 + 6 * (i % 2), fill(YELLOW, 0.9), i * 0.5)
+    pill(c, 'Reply A or B', W / 2, BOTTOM_SAFE - 20, 36, MINT, NAVY)
+
+
 def card(c, kind, text, sub):
+    if kind == 'pick':
+        return pick_card(c, text, sub)
     background(c, 0.0)
     handle(c)
     label = 'QUICK SECRET' if kind == 'fact' else 'BIT ASKS'
