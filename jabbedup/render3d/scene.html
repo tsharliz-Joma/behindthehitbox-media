@@ -1,0 +1,15 @@
+<!doctype html><html><body style="margin:0;background:#000">
+<canvas id="c"></canvas>
+<script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js","three/addons/":"./node_modules/three/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import * as K from './kit.js';
+const q = new URLSearchParams(location.search);
+const w = +q.get('w') || 1080, h = +q.get('h') || 1920;
+const canvas = document.getElementById('c'); canvas.width = w; canvas.height = h;
+const mod = await import('./scenes/' + q.get('s') + '.js');
+const ctx = K.setup(canvas, w, h, q.get('bg') ? '#' + q.get('bg') : undefined);
+const renderAt = await mod.init(THREE, K, ctx, q);
+window.renderAt = (t) => { const info = renderAt(t); ctx.r.render(ctx.scene, ctx.cam); return info || {}; };
+window.ready = true;
+</script></body></html>
