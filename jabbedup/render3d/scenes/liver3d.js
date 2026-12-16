@@ -11,7 +11,11 @@ export async function init(THREE, K, ctx, q) {
   const V = THREE.Vector3;
   const W = ctx.r.domElement.width, H = ctx.r.domElement.height;
   K.floor(scene, '#3A2B4B');
-  const HITS = (q.get('hits') || '5.2,19.6').split(',').map(Number);
+  // long=1: the 63 second TikTok cut. Output time t maps to scene time (tau): a slow motion replay of the
+  // second hit, then a blocked rip (elbow tucked) and a third rip that lands when the elbow lifts.
+  const LONG = q.get('long') === '1';
+  const HITS = (q.get('hits') || (LONG ? '5.2,19.6,26.5,35.6' : '5.2,19.6')).split(',').map(Number);
+  const tauOf = t => !LONG ? t : (t < 23.5 ? t : t < 31.5 ? 19.0 + (t - 23.5) * 0.25 : t - 8.0);
   const loader = new FBXLoader();
   const load = async (file, body, glove, gloveD) => {
     const obj = await loader.loadAsync('./assets/anims/' + file);
@@ -64,11 +68,12 @@ export async function init(THREE, K, ctx, q) {
       A.obj.updateMatrixWorld(true);
     }
   };
-  const S0 = () => ({ t: 0, hits: [], hip: new V(), hipV: new V(), kf: 0, kfV: 0, kj: 0, kjV: 0, prev: null });
+  const S0 = () => ({ t: 0, hits: [], blocks: [], hip: new V(), hipV: new V(), kf: 0, kfV: 0, kj: 0, kjV: 0, prev: null });
   const poseO = (t, S) => {
     O.mixer.setTime(t % OD);
     const last = S.hits.length ? S.hits[S.hits.length - 1].t : null;
-    fold({ kf: S.kf, kj: S.kj, hip: S.hip, heaveT: last === null ? 0 : t - last });
+    const tuck = LONG ? sstep(24.4, 24.8, t) * (1 - sstep(28.2, 28.6, t)) : 0;   // elbow tight to the ribs
+    fold({ kf: S.kf, kj: S.kj, hip: S.hip, heaveT: last === null ? 0 : t - last, flare: 1 - tuck });
     O.obj.updateMatrixWorld(true);
   };
 
@@ -100,9 +105,10 @@ export async function init(THREE, K, ctx, q) {
   const DT = 1 / 120;
   let S = S0();
   const live = t => HITS.some(h => t > h - 0.22 && t < h + 0.14);
-  const foldTarget = t => { // folds on each hit, straightens back up before the second, stays folded after the last
+  const foldTarget = t => { // folds on each hit and straightens back up, except after the final one
     const n = S.hits.length; if (!n) return 0;
-    if (n === 1 && HITS.length > 1 && t > S.hits[0].t + 2.0) return 0;
+    const lastHit = S.hits[n - 1], final = lastHit.t > HITS[HITS.length - 1] - 0.4;
+    if (!final && t > lastHit.t + 2.0) return 0;
     return n === 1 ? 1 : 1.25;
   };
   const step = () => {
@@ -117,9 +123,11 @@ export async function init(THREE, K, ctx, q) {
     const c = isLive ? gloveContact(glove, sampler, undefined, undefined, pts) : null;
     if (c && /Spine|Hips/.test(c.bone) && !S.hits.some(x => t - x.t < 0.5)) {
       S.hits.push({ t, speed: +vel.length().toFixed(2), bone: c.bone, point: c.point.toArray() });
+      S.blocks = S.blocks.filter(x => t - x.t > 0.3);   // a brush of the arm on the way in isn't a block
       S.kfV += 4; S.kjV += 6;
       const vh = vel.clone(); vh.y *= 0.3; S.hipV.addScaledVector(vh, 0.15);
     }
+    if (c && !/Spine|Hips/.test(c.bone) && !S.blocks.some(x => t - x.t < 0.5) && !S.hits.some(x => t - x.t < 0.6)) S.blocks.push({ t, bone: c.bone, point: c.point.toArray() });
     const bumps = [c];
     if (!isLive) bumps.push(gloveContact(glove, sampler, undefined, undefined, pts));
     bumps.push(gloveContact(A.gl.Right, sampler, undefined, undefined, pts));
@@ -140,15 +148,25 @@ export async function init(THREE, K, ctx, q) {
     [9.4, -0.35, 4.3, 2.05, 1.00, 1.85], [13.2, -0.42, 4.0, 2.05, 1.00, 1.85], [14.8, -0.25, 5.8, 2.30, 0.70, 1.95],
     [18.6, 0.00, 7.2, 2.30, 0.30, 1.80], [19.2, 0.08, 7.6, 2.30, 0.25, 1.75], [23.2, 0.15, 8.0, 2.30, 0.15, 1.72],
     [27.0, 0.12, 8.8, 2.35, 0.05, 1.75]];
+  const CKL = [
+    [0.0, 0.10, 8.8, 2.35, 0.00, 1.75], [3.0, 0.12, 8.0, 2.30, 0.10, 1.72], [7.9, 0.10, 7.6, 2.25, 0.15, 1.72],
+    [9.4, -0.35, 4.3, 2.05, 1.00, 1.85], [13.2, -0.42, 4.0, 2.05, 1.00, 1.85], [14.8, -0.25, 5.8, 2.30, 0.70, 1.95],
+    [18.6, 0.00, 7.2, 2.30, 0.30, 1.80], [19.2, 0.08, 7.6, 2.30, 0.25, 1.75], [23.4, 0.12, 7.6, 2.30, 0.25, 1.75],
+    [23.6, -0.32, 5.0, 1.90, 1.00, 1.70], [31.3, -0.45, 4.7, 1.90, 1.00, 1.70],
+    [31.7, 0.15, 7.0, 2.25, 0.45, 1.75], [39.3, 0.18, 6.9, 2.25, 0.45, 1.75],
+    [39.7, -0.22, 6.6, 2.20, 0.50, 1.75], [46.8, -0.28, 6.4, 2.20, 0.50, 1.75],
+    [47.2, 0.25, 7.4, 2.30, 0.30, 1.75], [54.8, 0.55, 7.8, 2.30, 0.30, 1.75],
+    [55.2, 0.20, 8.2, 2.30, 0.15, 1.72], [63.0, 0.10, 8.8, 2.35, 0.00, 1.75]];
+  const KEYS = LONG ? CKL : CK;
   cam.fov = 30; cam.updateProjectionMatrix();
   const lw = new V();
-  const camAt = t => {
-    let i = 0; while (i < CK.length - 2 && CK[i + 1][0] <= t) i++;
-    const A0 = CK[i], A1 = CK[i + 1], k = sstep(A0[0], A1[0], t);
+  const camAt = (t, tau) => {
+    let i = 0; while (i < KEYS.length - 2 && KEYS[i + 1][0] <= t) i++;
+    const A0 = KEYS[i], A1 = KEYS[i + 1], k = sstep(A0[0], A1[0], t);
     const L = j => A0[j] + (A1[j] - A0[j]) * k;
     liverMesh.getWorldPosition(lw);
     const tgt = mid.clone().lerp(new V(lw.x, 0, lw.z), L(4)); tgt.y = L(5);
-    let sh = 0; for (const x of S.hits) if (t >= x.t && t < x.t + 0.3) sh = 0.035 * (1 - (t - x.t) / 0.3);
+    let sh = 0; for (const x of S.hits) if (tau >= x.t && tau < x.t + 0.3) sh = 0.035 * (1 - (tau - x.t) / 0.3);
     cam.position.set(tgt.x + Math.cos(L(1)) * L(2), L(3) + sh * Math.sin(t * 95), tgt.z + Math.sin(L(1)) * L(2));
     cam.position.x += sh * Math.sin(t * 77);
     cam.lookAt(tgt);
@@ -157,18 +175,21 @@ export async function init(THREE, K, ctx, q) {
   const scr = p => { const v = p.clone().project(cam); return [+((v.x + 1) / 2 * W).toFixed(1), +((1 - v.y) / 2 * H).toFixed(1)]; };
   const win = (t, a, b, e) => Math.min(sstep(a, a + e, t), 1 - sstep(b - e, b, t));
 
-  return (tb) => {
+  return (t) => {
+    const tb = tauOf(t);
     if (tb < S.t - 1e-9) S = S0();
     while (S.t + DT <= tb + 1e-9) step();
     poseA(tb); poseO(tb, S);
-    // x-ray: on while the script talks about the liver, and flashes on each hit
+    // x-ray: on while the script talks about the liver (and through the replay), and flashes on each hit
     let flash = 0; for (const x of S.hits) if (tb >= x.t) flash = Math.max(flash, 1 - (tb - x.t) / 0.7);
-    const xr = Math.max(win(tb, 8.4, 19.4, 0.4), flash * 0.9);
+    const xr = Math.max(win(t, 8.4, 19.4, 0.4), LONG ? win(t, 23.5, 31.5, 0.4) : 0, flash * 0.9);
     liverMat.opacity = 0.85 * xr; haloMat.opacity = (0.16 + 0.08 * Math.sin(tb * 6)) * xr + 0.2 * flash;
-    camAt(tb);
+    camAt(t, tb);
     const head = bO('Head').localToWorld(new V(0, 9, 1)), neck = bO('Neck').getWorldPosition(new V()), chest = bO('Spine2').getWorldPosition(new V());
     const hits = S.hits.map(x => ({ t: x.t, s: scr(new V(...x.point)) }));
+    const blocks = S.blocks.map(x => ({ t: x.t, s: scr(new V(...x.point)) }));
     const [lx, ly] = scr(liverMesh.getWorldPosition(new V()));
-    return { lx, ly, chest: scr(chest), neck: scr(neck), head: scr(head), hits, kf: +S.kf.toFixed(3) };
+    return { tau: +tb.toFixed(4), lx, ly, chest: scr(chest), neck: scr(neck), head: scr(head), elbow: scr(bO('RightForeArm').getWorldPosition(new V())),
+      hits, blocks, kf: +S.kf.toFixed(3) };
   };
 }

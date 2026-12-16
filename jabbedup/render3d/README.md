@@ -52,9 +52,21 @@ Each video is two files: a scene in `scenes/name.js` and a script `jN_name.py`.
 - The query parameter `h` is the canvas height. Do not reuse it for anything else.
 - Scan for jumps after changes: sample bone positions every frame and look for one frame spikes, as in the liver scene work.
 
+## TikTok cut (61 to 65 seconds)
+
+Every video also gets a TikTok cut that runs just over a minute. Examples: `j1_liver3d_long.py`, `j2_jab3d_long.py`, `j3_ring3d_long.py`.
+
+- The scene takes `long=1` (pass it in the script's `EXTRA`). Up to 23.5 s the cut is the same as the short video; the short video's question card and closing hook move to the end.
+- Slow motion replay: map output time `t` to scene time with `tauOf` (for example 23.5 to 31.5 plays scene time 19.0 to 21.0 at x0.25, then the scene runs 8 s behind the clock). The scene returns `tau` in its info so overlays can time bursts and tags in scene time. Physics resets itself when time goes back, so render frames in order.
+- Camera keys for the long part are keyed by output time (`CKL`). Put the camera side on to the fighters (check which way they face after any turns), and move it in two seconds or more between beats.
+- New action in the long part goes in the same `jabs`, `crosses` (or `HITS`) lists, in scene time. A double jab's second shot goes in `jabs2`: it starts late in the wind up so the arm goes back out from half way instead of snapping back to guard.
+- In `long=1` the jab scene holds the right glove at the chin while the jab is out (`holdHome`), and lets go for crosses.
+- Four or five new beats, each with a sourced fact checked against two sources, then the question card (about 4 to 7 s), then the hook for the last 0.7 s.
+- Check frames at the join (23.3 and 23.7), at every hit and at every new tag before the full render. A 63 s 3D render takes about 40 minutes on two cores.
+
 ## Look
 
 - Our fighter: plum `#4C3A5C` body, gold joints, red gloves. Opponent: grey `#7A8296`, teal gloves. Floor `#3A2B4B`.
 - Captions at `cy=500`; the action between y 700 and 1700. The hook is readable on frame 0 and the last 0.7 s returns to the opening so it loops.
 - No real fighters' faces, likenesses or logos: the mannequins stand in for everyone, and names go in text only.
-- 25 to 30 seconds. Copy: no em dashes, en dashes or hyphens, Australian spelling, honest and light.
+- 25 to 30 seconds (the TikTok cut 61 to 65). Copy: no em dashes, en dashes or hyphens, Australian spelling, honest and light.

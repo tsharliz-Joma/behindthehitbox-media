@@ -12,6 +12,10 @@ export async function init(THREE, K, ctx, q) {
   K.floor(scene, '#3A2B4B');
   const JAB_HITS = (q.get('jabs') || '1.6,4.0,5.3,6.6,10.2,11.9,14.6,16.9,19.4,20.1,20.8,21.5,22.2,22.9').split(',').map(Number);
   const CROSS_HITS = (q.get('crosses') || '15.0,17.3').split(',').map(Number);
+  // long=1: the 63 second TikTok cut. Output time t maps to scene time (tau): a x0.25 replay of the start of the
+  // flurry from 23.5 to 31.5, then the scene runs on 8 s behind the output clock with new combos.
+  const LONG = q.get('long') === '1';
+  const tauOf = t => !LONG ? t : (t < 23.5 ? t : t < 31.5 ? 19.0 + (t - 23.5) * 0.25 : t - 8.0);
   const loader = new FBXLoader();
   const loadRig = async (files, body, glove, gloveD) => {
     const objs = await Promise.all(files.map(f => loader.loadAsync('./assets/anims/' + f)));
@@ -36,8 +40,11 @@ export async function init(THREE, K, ctx, q) {
   const bA = n => A.obj.getObjectByName('mixamorig' + n), bO = n => O.obj.getObjectByName('mixamorig' + n);
 
   // attacker actions: [clip, segment start, segment end, offset of the impact into the segment]
-  const JAB = [0, 0.12, 0.98, 0.28], CROSS = [1, 0.40, 1.10, 0.30];
-  const actions = [...JAB_HITS.map(h => ({ hit: h, c: JAB, glove: 'Left' })), ...CROSS_HITS.map(h => ({ hit: h, c: CROSS, glove: 'Right' }))]
+  // JAB2: the second jab of a double. It starts late in the wind up, so the arm goes back out from half way
+  const JAB = [0, 0.12, 0.98, 0.28], JAB2 = [0, 0.28, 0.98, 0.12], CROSS = [1, 0.40, 1.10, 0.30];
+  const JAB2_HITS = (q.get('jabs2') || '').split(',').filter(Boolean).map(Number);
+  const actions = [...JAB_HITS.map(h => ({ hit: h, c: JAB, glove: 'Left' })), ...JAB2_HITS.map(h => ({ hit: h, c: JAB2, glove: 'Left' })),
+    ...CROSS_HITS.map(h => ({ hit: h, c: CROSS, glove: 'Right' }))]
     .map(a => ({ ...a, start: a.hit - a.c[3], end: a.hit - a.c[3] + (a.c[2] - a.c[1]) })).sort((x, y) => x.start - y.start);
   // each clip's own guard (its first frame): feet and hips, so every clip stands in the jab clip's stance
   const rests = A.clips.map((_, i) => { A.mix([[i, 0, 1]]); return { L: A.R.wpos(bA('LeftFoot')), R: A.R.wpos(bA('RightFoot')), H: A.R.wpos(bA('Hips')) }; });
@@ -66,6 +73,23 @@ export async function init(THREE, K, ctx, q) {
       A.R.rotWorld(bA(side + 'Arm'), new THREE.Quaternion().slerp(q, e));
     }
   };
+  // right hand home: while a jab is out, hold the right glove where the guard keeps it (long cut, or home=1)
+  const HOME_ON = LONG || q.get('home') === '1';
+  A.mix([[0, 0, 1]]); A.obj.updateMatrixWorld(true);
+  const homeRH = bA('Spine2').worldToLocal(A.R.wpos(bA('RightHand'))), homeRE = bA('Spine2').worldToLocal(A.R.wpos(bA('RightForeArm')));
+  const holdHome = t => {
+    if (!HOME_ON) return;
+    let w = 0;
+    for (const a of actions) if (a.c !== CROSS && t >= a.start && t < a.end) w = Math.max(w, sstep(a.start, a.start + 0.12, t) * (1 - sstep(a.end - 0.25, a.end, t)));
+    let wx = 0;   // never while the right hand is throwing the cross
+    for (const a of actions) if (a.c === CROSS) wx = Math.max(wx, sstep(a.start - 0.06, a.start + 0.06, t) * (1 - sstep(a.end - 0.25, a.end, t)));
+    w *= 1 - wx;
+    if (w <= 0) return;
+    const HM = (q.get('hm') || '-9,-12,9').split(',').map(Number);
+    const tgt = bA('Head').localToWorld(new V(...HM)), pole = A.R.wpos(bA('RightForeArm')).add(new V(0, -0.35, 0));
+    A.R.arm('Right', A.R.wpos(bA('RightHand')).lerp(tgt, w), pole);
+    A.obj.updateMatrixWorld(true);
+  };
   const busy = t => actions.reduce((m, a) => Math.max(m, sstep(a.start - 0.2, a.start, t) * (1 - sstep(a.end - 0.3, a.end, t))), 0);
   const poseA = t => {
     const [L, ws] = layersA(t);
@@ -87,6 +111,7 @@ export async function init(THREE, K, ctx, q) {
     A.obj.updateMatrixWorld(true);
     aimArm(t);
     A.obj.updateMatrixWorld(true);
+    holdHome(t);
   };
 
   O.obj.rotation.y = Math.PI;
@@ -186,13 +211,21 @@ export async function init(THREE, K, ctx, q) {
     [9.2, 0.00, 9.6, 2.50, 0.50, 1.80], [13.2, 0.00, 9.6, 2.50, 0.50, 1.80], [14.2, -0.50, 7.8, 2.35, 0.55, 1.85],
     [18.6, -0.55, 7.6, 2.35, 0.55, 1.85], [19.2, -0.40, 8.6, 2.40, 0.50, 1.80], [23.2, -0.35, 9.0, 2.40, 0.50, 1.80],
     [27.0, -0.45, 8.6, 2.40, 0.50, 1.80]];
+  // long cut: same keys to 23.2, then keyed by output time
+  const CKL = [...CK.slice(0, 9),
+    [23.7, -0.28, 7.4, 2.25, 0.50, 1.80], [31.2, -0.34, 7.2, 2.25, 0.50, 1.80],
+    [32.2, -0.50, 7.8, 2.35, 0.55, 1.85], [39.2, -0.55, 7.6, 2.35, 0.55, 1.85],
+    [40.8, -2.60, 7.4, 2.30, 0.45, 1.75], [46.6, -2.70, 7.2, 2.30, 0.45, 1.75],
+    [48.6, -0.40, 8.8, 2.40, 0.50, 1.80], [54.8, -0.28, 8.6, 2.40, 0.50, 1.80],
+    [56.0, -0.45, 8.6, 2.40, 0.50, 1.80], [63.0, -0.45, 8.6, 2.40, 0.50, 1.80]];
+  const KEYS = LONG ? CKL : CK;
   cam.fov = 30; cam.updateProjectionMatrix();
-  const camAt = t => {
-    let i = 0; while (i < CK.length - 2 && CK[i + 1][0] <= t) i++;
-    const A0 = CK[i], A1 = CK[i + 1], k = sstep(A0[0], A1[0], t);
+  const camAt = (t, tb) => {
+    let i = 0; while (i < KEYS.length - 2 && KEYS[i + 1][0] <= t) i++;
+    const A0 = KEYS[i], A1 = KEYS[i + 1], k = sstep(A0[0], A1[0], t);
     const Lr = j => A0[j] + (A1[j] - A0[j]) * k;
     const tgt = aPos.clone().lerp(oPos, Lr(4)); tgt.y = Lr(5);
-    let sh = 0; for (const x of S.hits) if (t >= x.t && t < x.t + 0.25) sh = Math.max(sh, (x.kind === 2 ? 0.04 : 0.015) * (1 - (t - x.t) / 0.25));
+    let sh = 0; for (const x of S.hits) if (tb >= x.t && tb < x.t + 0.25) sh = Math.max(sh, (x.kind === 2 ? 0.04 : 0.015) * (1 - (tb - x.t) / 0.25));
     cam.position.set(tgt.x + Math.cos(Lr(1)) * Lr(2) + sh * Math.sin(t * 77), Lr(3) + sh * Math.sin(t * 95), tgt.z + Math.sin(Lr(1)) * Lr(2));
     cam.lookAt(tgt); cam.updateMatrixWorld(true);
   };
@@ -205,11 +238,12 @@ export async function init(THREE, K, ctx, q) {
       out[g + 'Face'] = +(A.gl[g].localToWorld(new V(0.72, 0, 0)).distanceTo(face())).toFixed(3); }
     return out;
   };
-  return (tb) => {
+  return (t) => {
+    const tb = tauOf(t);
     if (tb < S.t - 1e-9) S = S0();
     while (S.t + DT <= tb + 1e-9) step();
-    poseO(tb, S); aimAt.point = face(); poseA(tb); settleA(tb, sampler.sample()); camAt(tb);
-    return {
+    poseO(tb, S); aimAt.point = face(); poseA(tb); settleA(tb, sampler.sample()); camAt(t, tb);
+    return { tau: +tb.toFixed(4),
       aL: scr(gloveC(A.gl.Left)), aR: scr(gloveC(A.gl.Right)), aSh: scr(bA('LeftArm').getWorldPosition(new V())),
       oHead: scr(bO('Head').localToWorld(new V(0, 9, 1))), oFace: scr(bO('Head').localToWorld(new V(0, 9, 9))),
       hits: S.hits.map(x => ({ t: x.t, part: x.part, kind: x.kind, s: scr(new V(...x.point)) })), placed: window.PLACED,
